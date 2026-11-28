@@ -1,4 +1,12 @@
-# pype
+<p align="center"><img src="docs/assets/banner.png" alt="pype: Write quick Python scripts for text processing from the command line" width="880"></p>
+
+<p align="center"><strong>Write quick Python scripts for text processing from the command line</strong></p>
+
+<p align="center"><a href="LICENSE"><img src="https://img.shields.io/github/license/conao3/rust-pype" alt="License"></a> <a href="https://github.com/conao3/rust-pype/stargazers"><img src="https://img.shields.io/github/stars/conao3/rust-pype?style=flat" alt="GitHub stars"></a></p>
+
+<p align="center"><a href="#installation">Installation</a> | <a href="#usage">Usage</a> | <a href="#license">License</a></p>
+
+<h1>pype</h1>
 
 A Python one-liner helper written in Rust. Inspired by Perl's command-line options, pype makes it easy to write quick Python scripts for text processing directly from the command line.
 
