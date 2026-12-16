@@ -1,10 +1,46 @@
 use crate::types;
 
 fn indent(s: &str) -> String {
-    s.lines()
-        .map(|x| format!("    {}", x))
-        .collect::<Vec<String>>()
-        .join("\n")
+    let mut body = s
+        .lines()
+        .map(|line| format!("    {line}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    // Python requires a statement even when a suite consists only of comments or blank lines.
+    if s.lines().all(|line| {
+        let line = line.trim_start_matches([' ', '\t', '\x0c', '\r']);
+        line.is_empty() || line.starts_with('#')
+    }) {
+        if !body.is_empty() {
+            body.push('\n');
+        }
+        body.push_str("    pass");
+    }
+    body
+}
+
+fn gen_string(s: &str) -> String {
+    use std::fmt::Write as _;
+
+    let mut escaped = String::with_capacity(s.len() + 2);
+    escaped.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => escaped.push_str("\\\""),
+            '\\' => escaped.push_str("\\\\"),
+            '\n' => escaped.push_str("\\n"),
+            '\r' => escaped.push_str("\\r"),
+            '\t' => escaped.push_str("\\t"),
+            ch if ch.is_control() => {
+                write!(&mut escaped, "\\x{:02x}", u32::from(ch))
+                    .expect("writing to a String cannot fail");
+            }
+            ch => escaped.push(ch),
+        }
+    }
+    escaped.push('"');
+    escaped
 }
 
 fn gen_atom(atom: &types::LispAtom) -> String {
@@ -16,6 +52,7 @@ fn gen_atom(atom: &types::LispAtom) -> String {
             "false" => "False".to_string(),
             _ => s.to_string(),
         },
+        types::LispAtom::String(s) => gen_string(s),
         _ => atom.to_string(),
     }
 }

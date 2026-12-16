@@ -18,7 +18,7 @@ cargo install pype
 
 ## Overview
 
-pype generates Python code from concise command-line arguments and pipes it to the Python interpreter. Standard input is available as the variable `f` (a file object).
+With `-e`, pype generates Python source. Pipe that source to Python, or use `--run` to execute it directly with `python3` from your PATH. Your code can read standard input from the file object `f`. With no `-e`, pype passes standard input through unchanged.
 
 ## Usage
 
@@ -65,7 +65,7 @@ cat sample.txt | pype -ne 'print("- " + line)' | python
 
 ### Auto-Chomp Mode (`-l`)
 
-Use with `-n` to automatically strip trailing newlines from input lines. This makes line processing cleaner:
+With `-n`, `-l` removes the line ending while preserving trailing spaces and tabs. It also restores Python's usual `print()` behavior:
 
 ```bash
 cat sample.txt | pype -nle 'print("- " + line + " [end]")' | python
@@ -75,7 +75,7 @@ cat sample.txt | pype -nle 'print("- " + line + " [end]")' | python
 # - 3 [end]
 ```
 
-Without `-l`, the trailing newline would remain:
+Without `-l`, each input line keeps its newline and pype's `print()` defaults to `end=""` so it does not add another one. An explicit `end=` still takes precedence:
 
 ```bash
 cat sample.txt | pype -ne 'print("- " + line + " [end]")' | python
@@ -91,27 +91,55 @@ cat sample.txt | pype -ne 'print("- " + line + " [end]")' | python
 Import Python modules for use in your code:
 
 ```bash
-cat sample.txt | pype -m datetime -nle 'print(f"Day {line}: {datetime.date.today() + datetime.timedelta(days=int(line))}")' | python
+cat sample.txt | pype -m datetime -nle 'print(f"Day {line}: {datetime.date(2023, 3, 8) + datetime.timedelta(days=int(line))}")' | python
 # Output:
 # Day 1: 2023-03-09
 # Day 2: 2023-03-10
 # Day 3: 2023-03-11
 ```
 
-Works with any installed Python package. Here's an example using BeautifulSoup to scrape headlines:
+Works with any installed Python package. For example, if you have BeautifulSoup installed and an HTML file named `page.html`:
 
 ```bash
-curl -sL dev.to | pype -m bs4 -le 'soup = bs4.BeautifulSoup(f.read(), "html.parser"); [print(h.text.strip()) for h in soup.find_all("h2", class_="crayons-story__title")]' | python
+pype -m bs4 -le 'soup = bs4.BeautifulSoup(f.read(), "html.parser"); [print(h.get_text(strip=True)) for h in soup.find_all("h2")]' < page.html | python3
 ```
+
+### Run directly (`--run`)
+
+Use `--run` with `-e` to execute the snippet without a separate `| python3` stage. Input still comes from stdin unless you supply `--input`. The command exits with Python's exit status.
+
+```bash
+pype --run -nle 'print(int(line) * 2)' < sample.txt
+# Output: 2, 4, and 6 on separate lines
+```
+
+### Use a file as input (`--input`)
+
+With `--input PATH`, the generated script reads from the file instead of stdin. Without `--run`, pype only writes the source; you can save it and run it later, even from another directory. Relative paths are resolved when you invoke pype, but the file is opened when Python runs.
+
+```bash
+pype --input sample.txt -nle 'print(int(line) * 2)' > double.py
+python3 double.py
+
+pype --run --input sample.txt -nle 'print(int(line) * 2)'
+```
+
+Without either option, pipe pype into a Python interpreter as shown above. In that mode the producer waits for Python to open the input stream; use `--input` to save source without a waiting interpreter or `--run` to diagnose syntax errors directly.
 
 ## Options Summary
 
 | Option | Description |
 |--------|-------------|
-| `-e <code>` | Execute the given Python code |
+| `-e <code>` | Add Python code; repeat to add snippets in argument order |
 | `-n` | Process input line by line (exposes `line` variable) |
-| `-l` | Strip trailing newlines from each line (use with `-n`) |
-| `-m <module>` | Import a Python module before execution |
+| `-l` | Restore normal `print()`; with `-n`, strip line endings |
+| `-m <module>`, `--module <module>` | Import a Python module before execution (repeatable) |
+| `--input <path>` | Read a file instead of stdin (requires `-e`) |
+| `--run` | Execute directly with `python3` (requires `-e`) |
+
+## Development
+
+Run `cargo test --locked` to test the library and CLI. The CLI tests use `python3` and local fixtures only.
 
 ## License
 

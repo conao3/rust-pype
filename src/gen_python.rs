@@ -2,7 +2,7 @@ use crate::types;
 
 pub fn do_inpt(
     cur: types::LispExpRef,
-    fifo_path_str: &str,
+    path: &str,
     _opts: &getopts::Options,
     _args: &getopts::Matches,
     arena: &mut types::LispArena,
@@ -11,9 +11,17 @@ pub fn do_inpt(
     let s_call = arena.alloc(types::LispAtom::new_symbol("call").into());
     let s_open = arena.alloc(types::LispAtom::new_symbol("open").into());
     let s_f = arena.alloc(types::LispAtom::new_symbol("f").into());
-    let v_fifo_path = arena.alloc(fifo_path_str.into());
+    let path = arena.alloc(path.into());
 
-    crate::alloc!(arena, [s_with, [s_call, s_open, v_fifo_path], s_f, cur])
+    crate::alloc!(arena, [s_with, [s_call, s_open, path], s_f, cur])
+}
+
+/// Bind the process's stdin to f with the same newline handling as a file.
+pub fn do_stdin(cur: types::LispExpRef, arena: &mut types::LispArena) -> types::LispExpRef {
+    let open = arena.alloc(types::LispAtom::new_raw_text("open(0, closefd=False)").into());
+    let with = arena.alloc_symbol("with");
+    let f = arena.alloc_symbol("f");
+    crate::alloc!(arena, [with, open, f, cur])
 }
 
 pub fn do_e(
@@ -62,11 +70,16 @@ pub fn do_l(
         let s_call = arena.alloc(types::LispAtom::new_symbol("call").into());
         let s_attr = arena.alloc(types::LispAtom::new_symbol("attr").into());
         let s_rstrip = arena.alloc(types::LispAtom::new_symbol("rstrip").into());
+        let newline = arena.alloc("\n".into());
         crate::alloc!(
             arena,
             [
                 s_progn,
-                [s_assign, s_line, [s_call, [s_attr, s_line, s_rstrip]]],
+                [
+                    s_assign,
+                    s_line,
+                    [s_call, [s_attr, s_line, s_rstrip], newline]
+                ],
                 cur
             ]
         )
@@ -81,45 +94,21 @@ pub fn do_l_post(
     args: &getopts::Matches,
     arena: &mut types::LispArena,
 ) -> types::LispExpRef {
-    match args.opt_present("l") {
-        true => cur,
-        false => {
-            let s_progn = arena.alloc(types::LispAtom::new_symbol("progn").into());
-            let s_import = arena.alloc(types::LispAtom::new_symbol("import").into());
-            let s_assign = arena.alloc(types::LispAtom::new_symbol("assign").into());
-            let s_star = arena.alloc(types::LispAtom::new_symbol("*").into());
-            let s_dstar = arena.alloc(types::LispAtom::new_symbol("**").into());
-            let s_kw = arena.alloc(types::LispAtom::new_symbol("kw").into());
-            let s_attr = arena.alloc(types::LispAtom::new_symbol("attr").into());
-            let s_call = arena.alloc(types::LispAtom::new_symbol("call").into());
-
-            let s_builtins = arena.alloc(types::LispAtom::new_symbol("builtins").into());
-            let s_print = arena.alloc(types::LispAtom::new_symbol("print").into());
-            let s_lambda = arena.alloc(types::LispAtom::new_symbol("lambda").into());
-            let s_args = arena.alloc(types::LispAtom::new_symbol("args").into());
-            let s_kwargs = arena.alloc(types::LispAtom::new_symbol("kwargs").into());
-            let s_end = arena.alloc(types::LispAtom::new_symbol("end").into());
-            let v_empty = arena.alloc("".into());
-
-            let stmt_import = crate::alloc!(arena, [s_import, s_builtins]);
-            let exp_print = crate::alloc!(
-                arena,
-                [
-                    s_call,
-                    [s_attr, s_builtins, s_print],
-                    [s_star, s_args],
-                    [s_dstar, s_kwargs],
-                    [s_kw, s_end, v_empty]
-                ]
-            );
-            let exp_lambda = crate::alloc!(
-                arena,
-                [s_lambda, [[s_star, s_args], [s_dstar, s_kwargs]], exp_print]
-            );
-            let stmt_assign = crate::alloc!(arena, [s_assign, s_print, exp_lambda]);
-            crate::alloc!(arena, [s_progn, stmt_import, stmt_assign, cur])
-        }
+    if args.opt_present("l") {
+        return cur;
     }
+
+    let setup = arena.alloc(
+        types::LispAtom::new_raw_text(
+            r#"import builtins
+def print(*args, **kwargs):
+    kwargs.setdefault("end", "")
+    return builtins.print(*args, **kwargs)"#,
+        )
+        .into(),
+    );
+    let progn = arena.alloc_symbol("progn");
+    crate::alloc!(arena, [progn, setup, cur])
 }
 
 pub fn do_m(
