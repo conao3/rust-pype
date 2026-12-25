@@ -34,6 +34,8 @@ pub fn do_e(
 
     let mut cur = crate::alloc!(arena, []);
     for cmd in commands.iter().rev() {
+        // Python recognizes CR, CRLF and LF as physical line endings before indentation.
+        let cmd = cmd.replace("\r\n", "\n").replace('\r', "\n");
         let v = arena.alloc(types::LispAtom::new_raw_text(cmd).into());
         cur = crate::alloc!(arena, [v; cur]);
     }

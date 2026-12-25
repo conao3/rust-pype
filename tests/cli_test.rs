@@ -125,6 +125,18 @@ fn legacy_pipeline_honors_an_explicit_print_end() {
 }
 
 #[test]
+fn python_line_endings_keep_all_statements_in_the_loop() {
+    let code = "print(line)\rprint('!')\r\nprint('?')";
+    let input = b"one\ntwo\n";
+    let expected = b"one\n!\n?\ntwo\n!\n?\n";
+    assert_eq!(pipeline(&["-nle", code], input).stdout, expected);
+
+    let output = run(pype().args(["--run", "-nle", code]), input);
+    assert_success(&output);
+    assert_eq!(output.stdout, expected);
+}
+
+#[test]
 fn blank_and_comment_only_suites_are_valid() {
     for arg in ["", "# a comment\n"] {
         let output = pipeline(&["-ne", arg], b"a\n");
