@@ -1,6 +1,6 @@
 use std::{
     fs,
-    io::{self, Write},
+    io::{self, Seek, Write},
     os::unix::ffi::OsStringExt,
     process::{Child, Command, Output, Stdio},
     thread,
@@ -44,6 +44,20 @@ fn run(command: &mut Command, input: &[u8]) -> Output {
     wait(spawn(command, input)).unwrap()
 }
 
+// For children that never read stdin. They may exit before a pipe write completes.
+fn run_ignoring_stdin(command: &mut Command, input: &[u8]) -> Output {
+    let mut stdin = tempfile::tempfile().unwrap();
+    stdin.write_all(input).unwrap();
+    stdin.rewind().unwrap();
+    let child = command
+        .stdin(stdin)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start CLI test command");
+    wait(child).unwrap()
+}
+
 fn assert_success(output: &Output) {
     assert!(
         output.status.success(),
@@ -54,21 +68,26 @@ fn assert_success(output: &Output) {
 }
 
 fn pipeline(args: &[&str], input: &[u8]) -> Output {
+    let output = pipeline_into(Command::new("python3").arg("-I"), args, input);
+    assert_success(&output);
+    output
+}
+
+// The producer must finish by itself, whatever the consumer's exit status.
+fn pipeline_into(consumer: &mut Command, args: &[&str], input: &[u8]) -> Output {
     let temp = tempfile::tempdir().unwrap();
     let mut pype = spawn(pype().args(args).env("TMPDIR", temp.path()), input);
-    let python = Command::new("python3")
-        .arg("-I")
+    let python = consumer
         .stdin(Stdio::from(pype.stdout.take().unwrap()))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn();
     let result = python.and_then(wait);
-    if !result.as_ref().is_ok_and(|output| output.status.success()) {
+    if result.is_err() {
         let _ = pype.kill();
     }
     let producer = wait(pype).unwrap();
     let output = result.unwrap();
-    assert_success(&output);
     assert_success(&producer);
     assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 0);
     output
@@ -137,6 +156,49 @@ fn python_line_endings_keep_all_statements_in_the_loop() {
 }
 
 #[test]
+fn multiline_strings_keep_their_contents() {
+    let code = "# don't indent\nprint(repr(\"\"\"a\n  b\n\"\"\"), 'c\\\nd')\nprint(line if 'line' in globals() else '')";
+    for (flags, input, expected) in [
+        ("-le", &b""[..], &b"'a\\n  b\\n' cd\n\n"[..]),
+        ("-nle", b"x\n", b"'a\\n  b\\n' cd\nx\n"),
+    ] {
+        assert_eq!(pipeline(&[flags, code], input).stdout, expected);
+
+        let output = run(pype().args(["--run", flags, code]), input);
+        assert_success(&output);
+        assert_eq!(output.stdout, expected);
+    }
+}
+
+#[test]
+fn legacy_producer_stops_when_python_cannot_run_the_program() {
+    for (args, error) in [
+        (&["-e", "if :"][..], "SyntaxError"),
+        (
+            &["-m", "pype_missing_module", "-e", "pass"],
+            "ModuleNotFoundError",
+        ),
+    ] {
+        for input in [&b""[..], b"unread\n"] {
+            let output = pipeline_into(Command::new("python3").arg("-I"), args, input);
+            assert_eq!(output.status.code(), Some(1));
+            assert!(String::from_utf8_lossy(&output.stderr).contains(error));
+        }
+    }
+}
+
+#[test]
+fn legacy_producer_waits_for_a_delayed_interpreter() {
+    let output = pipeline_into(
+        Command::new("sh").args(["-c", "cat | (sleep 0.3; exec python3 -I)"]),
+        &["-e", "print(f.read())"],
+        b"late",
+    );
+    assert_success(&output);
+    assert_eq!(output.stdout, b"late");
+}
+
+#[test]
 fn blank_and_comment_only_suites_are_valid() {
     for arg in ["", "# a comment\n"] {
         let output = pipeline(&["-ne", arg], b"a\n");
@@ -150,7 +212,7 @@ fn input_option_emits_reusable_python_for_a_quoted_path() {
     let name = "sample \"quoted\" \\ café\t\u{1b}\n.txt";
     fs::write(input_dir.path().join(name), b"alpha\nbeta\n").unwrap();
 
-    let source = run(
+    let source = run_ignoring_stdin(
         pype()
             .current_dir(input_dir.path())
             .args(["--input", name, "-e", "print(f.read())"]),
@@ -191,7 +253,7 @@ fn run_mode_reads_stdin_and_keeps_import_and_snippet_order() {
 fn run_mode_supports_file_input_and_preserves_python_exit_status() {
     let temp = tempfile::tempdir().unwrap();
     fs::write(temp.path().join("sample.txt"), b"file input").unwrap();
-    let output = run(
+    let output = run_ignoring_stdin(
         pype().current_dir(temp.path()).args([
             "--run",
             "--input",

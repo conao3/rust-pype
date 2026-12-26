@@ -187,24 +187,44 @@ impl LispExp {
     }
 }
 
+/// Bind the values of an iterator of `Result`s to names, then evaluate a block.
+///
+/// The first `Err` returns from the enclosing function. A required name binds the value
+/// itself and panics if it is missing. An `&optional` name binds an `Option`.
+///
+/// # Examples
+///
+/// ```
+/// fn add(args: Vec<Result<i64, String>>) -> Result<i64, String> {
+///     pype::extract_args!(args, env, (x, &optional y), { Ok(x + y.unwrap_or(10)) })
+/// }
+///
+/// assert_eq!(add(vec![Ok(1), Ok(2)]), Ok(3));
+/// assert_eq!(add(vec![Ok(1)]), Ok(11));
+/// assert_eq!(add(vec![Err("bad".to_string())]), Err("bad".to_string()));
+/// ```
 #[macro_export]
 macro_rules! extract_args {
+    // Kept for callers that use these arms directly.
     (@var $var: ident, $args: ident, $args_len: ident, $nil: ident) => {
         let $var = $args.pop_front().unwrap()?;
     };
     (@var &optional $var: ident, $args: ident, $args_len: ident, $nil: ident) => {
         let $var = $args.pop_front().unwrap_or_else(|| &$nil);
     };
+    (@var $var: ident, $args: ident) => {
+        let $var = $args.pop_front().unwrap();
+    };
+    (@var &optional $var: ident, $args: ident) => {
+        let $var = $args.pop_front();
+    };
     ($arg: ident, $env: ident, _, $body: block) => {{
         $body
     }};
     ($arg: ident, $env: ident, ($($(& $annotation: ident)? $var: ident),+), $body: block) => {{
         let mut args = $arg.into_iter().collect::<Result<std::collections::VecDeque<_>, _>>()?;
-        let args_len = args.len();
-        #[allow(unused_variables)]
-        let nil = Box::new($crate::types::nil!());
         $(
-            $crate::types::extract_args!(@var $(& $annotation)? $var, args, args_len, nil);
+            $crate::extract_args!(@var $(& $annotation)? $var, args);
         )+
         $body
     }};

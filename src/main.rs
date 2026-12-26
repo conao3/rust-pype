@@ -37,6 +37,8 @@ fn options() -> getopts::Options {
 enum Input<'a> {
     Path(&'a str),
     Stdin,
+    /// A Python variable that already holds the open input.
+    Opened(&'a str),
 }
 
 fn generate(opts: &getopts::Options, args: &getopts::Matches, input: Input<'_>) -> String {
@@ -48,9 +50,20 @@ fn generate(opts: &getopts::Options, args: &getopts::Matches, input: Input<'_>) 
     let e = match input {
         Input::Path(path) => gen_python::do_inpt(e, path, opts, args, &mut arena),
         Input::Stdin => gen_python::do_stdin(e, &mut arena),
+        Input::Opened(name) => {
+            let with = arena.alloc_symbol("with");
+            let name = arena.alloc_symbol(name);
+            let f = arena.alloc_symbol("f");
+            pype::alloc!(arena, [with, name, f, e])
+        }
     };
     let e = gen_python::do_m(e, opts, args, &mut arena);
     generator::gen(&e)
+}
+
+fn python_string(s: &str) -> String {
+    let mut arena = types::LispArena::default();
+    generator::gen(&arena.alloc(s.into()))
 }
 
 fn path_text(path: &Path) -> io::Result<&str> {
@@ -87,7 +100,14 @@ fn stream_stdin(opts: &getopts::Options, args: &getopts::Matches) -> io::Result<
         &fifo_path,
         nix::sys::stat::Mode::S_IRUSR | nix::sys::stat::Mode::S_IWUSR,
     )?;
-    emit(&generate(opts, args, Input::Path(path_text(&fifo_path)?)))?;
+    // Open the FIFO before compiling the program. If a syntax error or a failed import then stops
+    // Python, the write below ends with a broken pipe instead of waiting for a reader forever.
+    let program = generate(opts, args, Input::Opened("_pype_input"));
+    emit(&format!(
+        "with open({}) as _pype_input:\n    exec(compile({}, \"<stdin>\", \"exec\"))",
+        python_string(path_text(&fifo_path)?),
+        python_string(&program),
+    ))?;
 
     // The downstream Python interpreter needs EOF on its source before it can open the FIFO.
     nix::unistd::close(1)?;

@@ -124,7 +124,7 @@ python3 double.py
 pype --run --input sample.txt -nle 'print(int(line) * 2)'
 ```
 
-Without either option, pipe pype into a Python interpreter as shown above. In that mode the producer waits for Python to open the input stream; use `--input` to save source without a waiting interpreter or `--run` to diagnose syntax errors directly.
+Without either option, pipe pype into a Python interpreter as shown above. In that mode the producer waits for Python to open the input stream, which happens before your code is compiled, so syntax errors and failed imports end the whole pipeline. The generated source wraps your code in a string; use `--input` to get readable source that you can save, or `--run` to skip the pipeline.
 
 ## Options Summary
 

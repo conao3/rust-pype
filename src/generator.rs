@@ -1,9 +1,123 @@
 use crate::types;
 
+#[derive(Clone, Copy)]
+enum Lex {
+    Str {
+        quote: char,
+        width: usize,
+        formatted: bool,
+    },
+    // A replacement field in a formatted string, with its bracket depth.
+    Field(usize),
+    FormatSpec,
+}
+
+/// For each physical line, report whether it starts inside a Python string literal.
+fn lines_starting_in_string(source: &str) -> Vec<bool> {
+    let chars = source.chars().collect::<Vec<_>>();
+    let mut stack: Vec<Lex> = Vec::new();
+    let mut lines = vec![false];
+    let mut pos = 0;
+
+    while pos < chars.len() {
+        let ch = chars[pos];
+        let following = chars.get(pos + 1).copied();
+        let mut next = pos + 1;
+
+        match stack.last().copied() {
+            Some(Lex::Str {
+                quote,
+                width,
+                formatted,
+            }) => {
+                if ch == '\\' {
+                    // A backslash hides the next character, except a brace in a formatted string.
+                    if !(formatted && matches!(following, Some('{' | '}'))) {
+                        next += 1;
+                    }
+                } else if chars[pos..].starts_with(&[quote; 3][..width]) {
+                    stack.pop();
+                    next = pos + width;
+                } else if ch == '\n' && width == 1 {
+                    // Unterminated string. Python will report it.
+                    stack.pop();
+                } else if formatted && ch == '{' {
+                    if following == Some('{') {
+                        next += 1;
+                    } else {
+                        stack.push(Lex::Field(0));
+                    }
+                }
+            }
+            Some(Lex::FormatSpec) => match ch {
+                '{' => stack.push(Lex::Field(0)),
+                '}' => stack.truncate(stack.len() - 2),
+                _ => {}
+            },
+            code => match (ch, code) {
+                ('#', _) => {
+                    while chars.get(next).is_some_and(|&ch| ch != '\n') {
+                        next += 1;
+                    }
+                }
+                ('"' | '\'', _) => {
+                    let width = if chars[pos..].starts_with(&[ch; 3]) {
+                        3
+                    } else {
+                        1
+                    };
+                    let prefix = chars[..pos]
+                        .iter()
+                        .rev()
+                        .take_while(|ch| ch.is_alphanumeric() || **ch == '_')
+                        .map(char::to_ascii_lowercase)
+                        .collect::<String>();
+                    // The prefix is collected backwards, but either letter order is valid.
+                    let formatted = matches!(&*prefix, "f" | "fr" | "rf" | "t" | "tr" | "rt");
+                    stack.push(Lex::Str {
+                        quote: ch,
+                        width,
+                        formatted,
+                    });
+                    next = pos + width;
+                }
+                ('}', Some(Lex::Field(0))) => {
+                    stack.pop();
+                }
+                (':', Some(Lex::Field(0))) => stack.push(Lex::FormatSpec),
+                ('(' | '[' | '{', Some(Lex::Field(depth))) => {
+                    stack.pop();
+                    stack.push(Lex::Field(depth + 1));
+                }
+                (')' | ']' | '}', Some(Lex::Field(depth))) => {
+                    stack.pop();
+                    stack.push(Lex::Field(depth.saturating_sub(1)));
+                }
+                _ => {}
+            },
+        }
+
+        next = next.min(chars.len());
+        for _ in chars[pos..next].iter().filter(|&&ch| ch == '\n') {
+            lines.push(!stack.is_empty());
+        }
+        pos = next;
+    }
+    lines
+}
+
 fn indent(s: &str) -> String {
+    // Indenting a line that continues a string literal would change the string's value.
     let mut body = s
         .lines()
-        .map(|line| format!("    {line}"))
+        .zip(lines_starting_in_string(s))
+        .map(|(line, in_string)| {
+            if in_string {
+                line.to_string()
+            } else {
+                format!("    {line}")
+            }
+        })
         .collect::<Vec<_>>()
         .join("\n");
 
@@ -235,6 +349,29 @@ mod tests {
             gen_atom(&types::LispAtom::String("foo".to_string())),
             "\"foo\"".to_string()
         );
+    }
+
+    #[test]
+    fn test_indent_keeps_string_contents() {
+        for (source, expected) in [
+            ("x = \"\"\"a\nb\"\"\"\ny", "    x = \"\"\"a\nb\"\"\"\n    y"),
+            ("x = 'a\\\nb'\ny", "    x = 'a\\\nb'\n    y"),
+            ("r'''\\'''\na'''\ny", "    r'''\\'''\na'''\n    y"),
+            ("# don't \"\"\"\ny", "    # don't \"\"\"\n    y"),
+            ("(1,\n2)\ny", "    (1,\n    2)\n    y"),
+            ("'' ''\ny", "    '' ''\n    y"),
+            ("'open\ny", "    'open\n    y"),
+            // Quotes in a replacement field do not close the enclosing string.
+            (
+                "f'''{d['''k''']}\na'''\ny",
+                "    f'''{d['''k''']}\na'''\n    y",
+            ),
+            ("f'''{{'''\ny", "    f'''{{'''\n    y"),
+            ("rf'''\\{x:{w}}\na'''\ny", "    rf'''\\{x:{w}}\na'''\n    y"),
+            ("f'{ {1: 2}[1]:>3}'\ny", "    f'{ {1: 2}[1]:>3}'\n    y"),
+        ] {
+            assert_eq!(indent(source), expected);
+        }
     }
 
     #[test]
