@@ -1,0 +1,61 @@
+{
+  "base": "5af44656262ea0b071341505fed69a530cf6c906",
+  "environment": "Codex Cloud Linux x86_64, Rust 1.100.1, Python 3.12.14",
+  "command": "CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 cargo test --locked",
+  "timing": "Wall time including doctests when reached. Dependencies fetched. Empty target on first run only. Two batches of five.",
+  "runs": [
+    {
+      "seconds": 7.734,
+      "passed": 27,
+      "exit_code": 0
+    },
+    {
+      "seconds": 0.604638,
+      "passed": 27,
+      "exit_code": 0
+    },
+    {
+      "seconds": 0.461331,
+      "passed": 27,
+      "exit_code": 0
+    },
+    {
+      "seconds": 0.509915,
+      "passed": 27,
+      "exit_code": 0
+    },
+    {
+      "seconds": 0.235338,
+      "passed": 21,
+      "exit_code": 101,
+      "failure": "input_option_emits_reusable_python_for_a_quoted_path at tests/cli_test.rs:21, BrokenPipe writing child stdin. Cargo stops before lisp_notation_test and doctests."
+    },
+    {
+      "seconds": 0.528558,
+      "passed": 27,
+      "exit_code": 0
+    },
+    {
+      "seconds": 0.507493,
+      "passed": 27,
+      "exit_code": 0
+    },
+    {
+      "seconds": 0.467921,
+      "passed": 27,
+      "exit_code": 0
+    },
+    {
+      "seconds": 0.542037,
+      "passed": 27,
+      "exit_code": 0
+    },
+    {
+      "seconds": 0.479282,
+      "passed": 27,
+      "exit_code": 0
+    }
+  ],
+  "warm_success_median_seconds": 0.508704,
+  "failed_runs": 1
+}

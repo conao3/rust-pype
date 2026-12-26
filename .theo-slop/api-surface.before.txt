@@ -1,0 +1,62 @@
+pype 0.2.1 at 5af44656262ea0b071341505fed69a530cf6c906
+Public signatures with types::* and getopts::{Options, Matches} in scope
+
+pub mod gen_python
+  fn do_inpt(cur: LispExpRef, path: &str, opts: &Options, args: &Matches, arena: &mut LispArena) -> LispExpRef
+  fn do_stdin(cur: LispExpRef, arena: &mut LispArena) -> LispExpRef
+  fn do_e(opts: &Options, args: &Matches, arena: &mut LispArena) -> LispExpRef
+  fn do_n(cur: LispExpRef, opts: &Options, args: &Matches, arena: &mut LispArena) -> LispExpRef
+  fn do_l(cur: LispExpRef, opts: &Options, args: &Matches, arena: &mut LispArena) -> LispExpRef
+  fn do_l_post(cur: LispExpRef, opts: &Options, args: &Matches, arena: &mut LispArena) -> LispExpRef
+  fn do_m(cur: LispExpRef, opts: &Options, args: &Matches, arena: &mut LispArena) -> LispExpRef
+
+pub mod generator
+  fn gen(exp: &LispExpRef) -> String
+
+pub mod types (reexports lisp_arena::*, lisp_atom::*, lisp_exp::*)
+  type LispExpRef = Weak<RefCell<LispExp>>
+  type LispExpRefStrong = Rc<RefCell<LispExp>>
+  struct LispArena impl Default
+    fn alloc(&mut self, exp: LispExp) -> LispExpRef
+    fn alloc_symbol(&mut self, sym: &str) -> LispExpRef
+  enum LispAtom { Int(i64), Float(f64), String(String), Symbol(String), RawText(String) }
+    impl Debug, PartialEq, Display, From<i64>, From<f64>, From<&str>, From<String>
+    fn new_symbol<T: Into<String>>(str: T) -> Self
+    fn new_raw_text<T: Into<String>>(str: T) -> Self
+  enum LispExp { Atom(LispAtom), Cons { car: LispExpRef, cdr: LispExpRef } }
+    impl Debug, PartialEq, Display
+    impl<T: Into<LispAtom>> From<T>
+    impl From<(&LispExpRef, &LispExpRef)>, From<(LispExpRef, LispExpRef)>
+    fn new_symbol<T: Into<String>>(e: T) -> Self
+    fn car(&self) -> LispExpRefStrong
+    fn car_weak(&self) -> LispExpRef
+    fn car_weak_ref(&self) -> &LispExpRef
+    fn cdr(&self) -> LispExpRefStrong
+    fn cdr_weak(&self) -> LispExpRef
+    fn cdr_weak_ref(&self) -> &LispExpRef
+    fn extract_args<const N: usize, const M: usize>(&self, name: &str, nil_exp: &LispExpRef) -> [LispExpRefStrong; M]
+    fn cons_iter(&self) -> ConsIter
+    fn iter(&self) -> Iter
+    fn cons_iter_ptr(&self) -> impl Iterator<Item = (LispExpRefStrong, LispExpRefStrong)>
+    fn iter_ptr(&self) -> impl Iterator<Item = LispExpRefStrong>
+    fn setcar<'a>(&mut self, car: &'a LispExpRef) -> &'a LispExpRef
+    fn setcdr<'a>(&mut self, cdr: &'a LispExpRef) -> &'a LispExpRef
+  struct ConsIter impl Iterator<Item = (LispExpRef, LispExpRef)>
+  struct Iter impl Iterator<Item = LispExpRef>
+
+Crate root macros
+  alloc!(arena, tree) supports [], nested lists, explicit cdr and cloned leaves
+  extract_args!(arg, env, _, block) or (arg, env, (vars...), block) with &optional and @var arms
+
+CLI
+Usage: pype [options]
+
+Options:
+    -h, --help          print this help menu
+    -v, --version       print the version
+    -e command          add Python code (repeatable)
+    -n                  iterate over input lines
+    -l                  use normal print behavior and, with -n, chomp lines
+    -m, --module module import module
+        --input path    read a file instead of stdin (requires -e)
+        --run           run directly with python3 (requires -e)
